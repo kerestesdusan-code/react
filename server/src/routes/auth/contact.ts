@@ -48,11 +48,11 @@ router.post("/contact", async (req: Request, res: Response) => {
     });
   }
 
-  // --- Nodemailer transport (587 + STARTTLS) ---
+  // --- Nodemailer transport (465 + implicit TLS, 587 + STARTTLS) ---
   const transporter = nodemailer.createTransport({
     host: smtpHost,
     port: smtpPort,
-    secure: false, // STARTTLS on 587
+    secure: smtpPort === 465,
     auth: { user: smtpUser, pass: smtpPass },
     requireTLS: true,
     tls: { minVersion: "TLSv1.2" },
@@ -87,9 +87,24 @@ DKReactive`,
 
   try {
     await transporter.verify();
-    await transporter.sendMail(adminMail);
-    await transporter.sendMail(userMail);
+    const adminResult = await transporter.sendMail(adminMail);
+    const userResult = await transporter.sendMail(userMail);
 
+    if (isDev) {
+      console.log("[contact] admin email result", {
+        messageId: adminResult.messageId,
+        accepted: adminResult.accepted,
+        rejected: adminResult.rejected,
+        response: adminResult.response,
+      });
+
+      console.log("[contact] confirmation email result", {
+        messageId: userResult.messageId,
+        accepted: userResult.accepted,
+        rejected: userResult.rejected,
+        response: userResult.response,
+      });
+    }
     return res.status(200).json({
       ok: true,
       message: "Message sent successfully.",
