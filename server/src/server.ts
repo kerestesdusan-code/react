@@ -10,7 +10,19 @@ const app: Application = express();
 app.set("trust proxy", 1);
 const PORT = process.env.PORT || 5000;
 
-app.use(cors());
+const allowedOrigins = (
+  process.env.CORS_ORIGINS || "http://localhost:3000"
+)
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin: allowedOrigins,
+  })
+);
+
 app.use(express.json());
 
 app.get("/", (_req: Request, res: Response) => {
