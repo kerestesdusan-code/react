@@ -1,27 +1,29 @@
 import { Router, Request, Response } from "express";
 import nodemailer from "nodemailer";
 import { verifyRecaptcha } from "../../utils/verifyRecaptcha";
+import { z } from "zod";
 
 const router = Router();
+const contactSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  email: z.string().trim().email().max(254),
+  message: z.string().trim().min(1).max(5000),
+  recaptchaToken: z.string().optional(),
+});
 
 router.post("/contact", async (req: Request, res: Response) => {
-  const { name, email, message, recaptchaToken } = req.body as {
-    name?: string;
-    email?: string;
-    message?: string;
-    recaptchaToken?: string;
-  };
+  const parsedBody = contactSchema.safeParse(req.body);
 
-  const isDev = process.env.NODE_ENV !== "production";
-  if (isDev) console.log("[contact] called", { ip: req.ip });
-
-  // --- basic payload check ---
-  if (!name || !email || !message) {
+  if (!parsedBody.success) {
     return res.status(400).json({
       ok: false,
-      error: "Name, email, and message are required.",
+      error: "Please enter a valid name, email, and message.",
     });
   }
+
+  const { name, email, message, recaptchaToken } = parsedBody.data;
+  const isDev = process.env.NODE_ENV !== "production";
+  if (isDev) console.log("[contact] called", { ip: req.ip });
 
   // --- reCAPTCHA (verifyRecaptcha itself respects RECAPTCHA_ENABLED) ---
   const isHuman = await verifyRecaptcha(recaptchaToken, req.ip);
