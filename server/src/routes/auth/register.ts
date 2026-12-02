@@ -4,6 +4,7 @@ import db from "../../db/db";
 import bcrypt from "bcrypt";
 import { verifyRecaptcha } from "../../utils/verifyRecaptcha";
 import { generateVerificationToken } from "../../utils/verification";
+import { sendVerificationEmail } from "../../utils/email";
 
 dotenv.config();
 
@@ -30,32 +31,49 @@ router.post("/register", async (req: Request<{}, {}, RegisterBody>, res: Respons
   }
 
   try {
-    const exists = await db.query(
-      `SELECT id FROM "user" WHERE email = $1`,
+    const exists = await db.query<{ id: string; is_verified: boolean }>(
+      `SELECT id, is_verified FROM "user" WHERE email = $1`,
       [normalizedEmail]
     );
 
-    if (exists.rowCount) {
+    if (exists.rows[0]?.is_verified) {
       return res.status(400).json({ error: "User already exists." });
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
     const { token, hash } = generateVerificationToken();
 
-    await db.query(
-      `
-      INSERT INTO "user"
-      (email, password_hash, full_name, is_verified,
-       email_verification_token_hash, email_verification_expires_at)
-      VALUES ($1, $2, $3, false, $4, now() + interval '24 hours')
-      `,
-      [normalizedEmail, passwordHash, fullName, hash]
-    );
+    if (exists.rows[0]) {
+      await db.query(
+        `
+        UPDATE "user"
+        SET email_verification_token_hash = $1,
+            email_verification_expires_at = now() + interval '24 hours'
+        WHERE id = $2
+        `,
+        [hash, exists.rows[0].id]
+      );
+    } else {
+      const passwordHash = await bcrypt.hash(password, 10);
+
+      await db.query(
+        `
+        INSERT INTO "user"
+        (email, password_hash, full_name, is_verified,
+         email_verification_token_hash, email_verification_expires_at)
+        VALUES ($1, $2, $3, false, $4, now() + interval '24 hours')
+        `,
+        [normalizedEmail, passwordHash, fullName, hash]
+      );
+    }
 
     const frontendUrl = process.env.FRONTEND_URL!;
-    console.log(
-      "VERIFY LINK:",
-      `${frontendUrl}/verify?token=${token}&email=${encodeURIComponent(normalizedEmail)}`
+    const verificationUrl = `${frontendUrl}/verify?token=${token}&email=${encodeURIComponent(
+      normalizedEmail
+    )}`;
+
+    await sendVerificationEmail(
+      normalizedEmail,
+      verificationUrl
     );
 
     return res.status(201).json({
